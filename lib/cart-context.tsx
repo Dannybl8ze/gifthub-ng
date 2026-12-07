@@ -25,6 +25,8 @@ interface CartContextValue {
   saveOrder: (order: Order) => void;
   getOrder: (id: string) => Order | undefined;
   orders: Order[];
+  /** False until the saved cart and orders have been read from this browser. */
+  hydrated: boolean;
 }
 
 const CartContext = createContext<CartContextValue | null>(null);
@@ -116,6 +118,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     saveOrder,
     getOrder,
     orders,
+    hydrated,
   };
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

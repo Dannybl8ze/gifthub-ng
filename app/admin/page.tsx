@@ -1,24 +1,30 @@
 "use client";
 
 import Link from "next/link";
+import { DataSourceBanner } from "@/components/data-source-banner";
+import { useAdminList } from "@/lib/admin-data";
 import { useAdminProducts } from "@/lib/admin-store";
 import { useCart } from "@/lib/cart-context";
 import { CONSUMER_GROUPS, OCCASIONS } from "@/lib/mock-data";
 import { formatNaira } from "@/lib/format";
+import type { Order } from "@/lib/types";
 import { ArrowRightIcon } from "@/components/icons";
 
 export default function AdminOverviewPage() {
   const { products } = useAdminProducts();
-  const { orders } = useCart();
+  const { orders: deviceOrders } = useCart();
+  const { source, items: orders, reload } = useAdminList<Order>("/api/admin/orders", "orders", deviceOrders);
 
-  const revenue = orders.reduce((sum, o) => sum + o.total, 0);
+  const known = source === "database" || source === "device";
+  const orderValue = orders.filter((o) => o.status !== "cancelled").reduce((sum, o) => sum + o.total, 0);
   const pendingOrders = orders.filter((o) => o.status === "pending").length;
+  const show = (value: string) => (known ? value : source === "loading" ? "…" : "—");
 
   const stats = [
     { label: "Products", value: String(products.length), href: "/admin/products" },
     { label: "Consumer groups", value: String(CONSUMER_GROUPS.length), href: "/admin/categories" },
     { label: "Occasions", value: String(OCCASIONS.length), href: "/admin/categories" },
-    { label: "Orders", value: String(orders.length), href: "/admin/orders" },
+    { label: "Orders", value: show(String(orders.length)), href: "/admin/orders" },
   ];
 
   return (
@@ -29,6 +35,8 @@ export default function AdminOverviewPage() {
           Manage products, categories and orders for GiftHub NG.
         </p>
       </header>
+
+      <DataSourceBanner source={source} onRetry={reload} />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {stats.map((s) => (
@@ -46,16 +54,18 @@ export default function AdminOverviewPage() {
 
       <div className="grid lg:grid-cols-2 gap-5 mt-8">
         <div className="card p-6">
-          <h2 className="font-display text-lg font-semibold text-ink">Revenue snapshot</h2>
-          <p className="text-xs text-ink-muted mb-4">Based on local orders placed in this browser.</p>
+          <h2 className="font-display text-lg font-semibold text-ink">Order snapshot</h2>
+          <p className="text-xs text-ink-muted mb-4">
+            Excludes cancelled orders. Online payment isn't live yet, so this is not money received.
+          </p>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <p className="text-xs uppercase tracking-wider text-ink-muted">Total revenue</p>
-              <p className="font-display text-2xl font-semibold text-brand-900 mt-1">{formatNaira(revenue)}</p>
+              <p className="text-xs uppercase tracking-wider text-ink-muted">Order value</p>
+              <p className="font-display text-2xl font-semibold text-brand-900 mt-1">{show(formatNaira(orderValue))}</p>
             </div>
             <div>
               <p className="text-xs uppercase tracking-wider text-ink-muted">Pending</p>
-              <p className="font-display text-2xl font-semibold text-brand-900 mt-1">{pendingOrders}</p>
+              <p className="font-display text-2xl font-semibold text-brand-900 mt-1">{show(String(pendingOrders))}</p>
             </div>
           </div>
         </div>
@@ -78,7 +88,9 @@ export default function AdminOverviewPage() {
         <h2 className="font-display text-lg font-semibold text-ink mb-1">Latest orders</h2>
         <p className="text-xs text-ink-muted mb-4">Most recent first.</p>
         {orders.length === 0 ? (
-          <p className="text-sm text-ink-muted">No orders yet. Place a test order from the storefront to see them here.</p>
+          <p className="text-sm text-ink-muted">
+            {known ? "No orders yet." : source === "loading" ? "Loading…" : "Orders are unavailable right now."}
+          </p>
         ) : (
           <ul className="divide-y divide-line">
             {orders.slice(0, 5).map((o) => (

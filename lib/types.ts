@@ -77,7 +77,10 @@ export interface Order {
   deliveryFee: number;
   total: number;
   paymentMethod: "cod" | "transfer" | "card-placeholder";
+  paymentStatus?: "unpaid" | "paid";
   status: "pending" | "confirmed" | "fulfilled" | "cancelled";
+  /** Browser-side only: "server" once the order is in the database, otherwise it never left this device. */
+  stored?: "server" | "device";
 }
 
 export interface SupportMessage {

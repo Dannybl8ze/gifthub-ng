@@ -69,7 +69,7 @@ export default function AdminCategoriesPage() {
 
       <p className="mt-10 text-xs text-ink-muted">
         Categories are defined in code (<code className="text-brand-900">lib/mock-data.ts</code>) so they stay consistent across the storefront.
-        In production, these would live in Supabase.
+        In production, these would live in the database.
       </p>
     </div>
   );

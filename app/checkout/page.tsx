@@ -7,22 +7,18 @@ import { useCart } from "@/lib/cart-context";
 import { getProductById } from "@/lib/mock-data";
 import { formatNaira } from "@/lib/format";
 import { DELIVERY_FEE } from "@/lib/pricing";
+import { COD_STATES, NIGERIAN_STATES } from "@/lib/states";
+import { postJson } from "@/lib/post-json";
+import { whatsappLink } from "@/lib/support-data";
 import type { Order } from "@/lib/types";
-import { ArrowRightIcon, CheckIcon } from "@/components/icons";
-
-const NIGERIAN_STATES = [
-  "Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue",
-  "Borno", "Cross River", "Delta", "Ebonyi", "Edo", "Ekiti", "Enugu", "FCT - Abuja",
-  "Gombe", "Imo", "Jigawa", "Kaduna", "Kano", "Katsina", "Kebbi", "Kogi", "Kwara",
-  "Lagos", "Nasarawa", "Niger", "Ogun", "Ondo", "Osun", "Oyo", "Plateau", "Rivers",
-  "Sokoto", "Taraba", "Yobe", "Zamfara",
-];
+import { CheckIcon } from "@/components/icons";
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { lines, subtotal, clear, saveOrder } = useCart();
+  const { lines, subtotal, clear, saveOrder, hydrated } = useCart();
   const [submitting, setSubmitting] = useState(false);
   const [redirectedEmpty, setRedirectedEmpty] = useState(false);
+  const [error, setError] = useState("");
 
   const [form, setForm] = useState({
     name: "",
@@ -36,50 +32,55 @@ export default function CheckoutPage() {
   });
 
   useEffect(() => {
-    if (lines.length === 0 && !redirectedEmpty) {
+    // Wait for the saved cart to load, or a refresh on this page would bounce to /cart.
+    if (hydrated && lines.length === 0 && !redirectedEmpty) {
       const t = setTimeout(() => router.replace("/cart"), 50);
       return () => clearTimeout(t);
     }
-  }, [lines.length, router, redirectedEmpty]);
+  }, [hydrated, lines.length, router, redirectedEmpty]);
 
   const total = subtotal > 0 ? subtotal + DELIVERY_FEE : 0;
+  const codAvailable = COD_STATES.includes(form.state);
 
   function update<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
-    setForm((f) => ({ ...f, [key]: value }));
+    setForm((f) => {
+      const next = { ...f, [key]: value };
+      if (next.paymentMethod === "cod" && !COD_STATES.includes(next.state)) {
+        next.paymentMethod = "card-placeholder";
+      }
+      return next;
+    });
   }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (submitting || lines.length === 0) return;
     setSubmitting(true);
+    setError("");
 
-    const order: Order = {
-      id: `GH-${Date.now().toString(36).toUpperCase()}`,
-      createdAt: new Date().toISOString(),
-      customer: { ...form },
-      items: lines.flatMap((l) => {
-        const p = getProductById(l.productId);
-        if (!p) return [];
-        return [{
-          productId: p.id,
-          name: p.name,
-          price: p.price,
-          qty: l.qty,
-          image: p.image,
-        }];
-      }),
-      subtotal,
-      deliveryFee: DELIVERY_FEE,
-      total,
-      paymentMethod: form.paymentMethod,
-      status: "pending",
-    };
+    const { paymentMethod, ...customer } = form;
+    // Only product ids and quantities are sent: the server prices the order.
+    const result = await postJson<{ order: Order; stored: boolean }>(
+      "/api/orders",
+      {
+        customer,
+        paymentMethod,
+        items: lines.filter((l) => getProductById(l.productId)).map(({ productId, qty }) => ({ productId, qty })),
+      },
+      "We couldn't place your order. Your cart is safe — check your connection and try again."
+    );
 
-    saveOrder(order);
+    if (!result.ok) {
+      setError(result.error);
+      setSubmitting(false);
+      return;
+    }
+
+    const { order, stored } = result.data;
+    saveOrder({ ...order, stored: stored ? "server" : "device" });
     setRedirectedEmpty(true);
     clear();
-    // small UX delay so the "Placing" state is visible
-    setTimeout(() => router.replace(`/orders/${order.id}`), 350);
+    router.replace(`/orders/${order.id}`);
   }
 
   return (
@@ -104,6 +105,8 @@ export default function CheckoutPage() {
                 <input
                   id="name"
                   required
+                  minLength={2}
+                  maxLength={80}
                   value={form.name}
                   onChange={(e) => update("name", e.target.value)}
                   className="input"
@@ -116,6 +119,7 @@ export default function CheckoutPage() {
                   id="email"
                   type="email"
                   required
+                  maxLength={120}
                   value={form.email}
                   onChange={(e) => update("email", e.target.value)}
                   className="input"
@@ -128,6 +132,8 @@ export default function CheckoutPage() {
                   id="phone"
                   type="tel"
                   required
+                  minLength={7}
+                  maxLength={20}
                   value={form.phone}
                   onChange={(e) => update("phone", e.target.value)}
                   className="input"
@@ -146,6 +152,8 @@ export default function CheckoutPage() {
                 <input
                   id="address"
                   required
+                  minLength={5}
+                  maxLength={200}
                   value={form.address}
                   onChange={(e) => update("address", e.target.value)}
                   className="input"
@@ -157,6 +165,8 @@ export default function CheckoutPage() {
                 <input
                   id="city"
                   required
+                  minLength={2}
+                  maxLength={60}
                   value={form.city}
                   onChange={(e) => update("city", e.target.value)}
                   className="input"
@@ -181,6 +191,7 @@ export default function CheckoutPage() {
                 <label htmlFor="notes" className="label">Delivery notes (optional)</label>
                 <textarea
                   id="notes"
+                  maxLength={500}
                   value={form.notes}
                   onChange={(e) => update("notes", e.target.value)}
                   className="input min-h-[88px] resize-y"
@@ -199,28 +210,34 @@ export default function CheckoutPage() {
                 { id: "card-placeholder", label: "Card payment (placeholder)", note: "Stripe / Paystack will plug in here" },
                 { id: "transfer", label: "Bank transfer", note: "We'll send account details after order" },
                 { id: "cod", label: "Cash / Pay on delivery", note: "Lagos & Abuja only" },
-              ].map((opt) => (
-                <label
-                  key={opt.id}
-                  className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${
-                    form.paymentMethod === opt.id
-                      ? "border-brand-800 bg-brand-50/70"
-                      : "border-line bg-white/70 hover:bg-brand-50/40"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="payment"
-                    className="mt-1 accent-brand-800 cursor-pointer"
-                    checked={form.paymentMethod === opt.id}
-                    onChange={() => update("paymentMethod", opt.id as Order["paymentMethod"])}
-                  />
-                  <div>
-                    <p className="text-sm font-medium text-ink">{opt.label}</p>
-                    <p className="text-xs text-ink-muted">{opt.note}</p>
-                  </div>
-                </label>
-              ))}
+              ].map((opt) => {
+                const disabled = opt.id === "cod" && !codAvailable;
+                return (
+                  <label
+                    key={opt.id}
+                    className={`flex items-start gap-3 p-4 rounded-xl border transition-colors ${
+                      disabled ? "cursor-not-allowed opacity-55" : "cursor-pointer"
+                    } ${
+                      form.paymentMethod === opt.id
+                        ? "border-brand-800 bg-brand-50/70"
+                        : `border-line bg-white/70 ${disabled ? "" : "hover:bg-brand-50/40"}`
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="payment"
+                      className={`mt-1 accent-brand-800 ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`}
+                      disabled={disabled}
+                      checked={form.paymentMethod === opt.id}
+                      onChange={() => update("paymentMethod", opt.id as Order["paymentMethod"])}
+                    />
+                    <div>
+                      <p className="text-sm font-medium text-ink">{opt.label}</p>
+                      <p className="text-xs text-ink-muted">{opt.note}</p>
+                    </div>
+                  </label>
+                );
+              })}
             </div>
           </section>
         </div>
@@ -270,6 +287,19 @@ export default function CheckoutPage() {
                 </>
               )}
             </button>
+            {error && (
+              <div role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+                <p>{error}</p>
+                <a
+                  href={whatsappLink("Hello GiftHub NG, I couldn't place my order on the website.")}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-1 inline-block font-medium underline cursor-pointer"
+                >
+                  Message us on WhatsApp
+                </a>
+              </div>
+            )}
             <Link href="/cart" className="block text-center text-xs text-ink-muted mt-3 hover:text-brand-800 cursor-pointer">
               ← Back to cart
             </Link>

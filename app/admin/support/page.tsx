@@ -1,26 +1,55 @@
 "use client";
 
 import { useState } from "react";
+import { DataSourceBanner } from "@/components/data-source-banner";
+import { useAdminList } from "@/lib/admin-data";
 import { useSupportMessages } from "@/lib/support-store";
 import { formatDateLong } from "@/lib/format";
 import type { SupportMessage } from "@/lib/types";
 
 export default function AdminSupportPage() {
-  const { messages, setStatus } = useSupportMessages();
-  const [selected, setSelected] = useState<SupportMessage | null>(null);
+  const device = useSupportMessages();
+  const { source, items: messages, reload, saveStatus, saving, saveError } = useAdminList<SupportMessage>(
+    "/api/admin/support",
+    "messages",
+    device.messages
+  );
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = messages.find((m) => m.id === selectedId) ?? null;
 
   const newCount = messages.filter((m) => m.status === "new").length;
 
+  const summary =
+    source === "loading"
+      ? "Loading messages…"
+      : source === "error"
+      ? "Messages are unavailable right now."
+      : messages.length === 0
+      ? "No messages yet."
+      : `${messages.length} message${messages.length !== 1 ? "s" : ""} · ${newCount} new`;
+
+  async function changeStatus(id: string, status: SupportMessage["status"]) {
+    if (source === "database") {
+      if (await saveStatus(id, status)) setSelectedId(null);
+    } else {
+      device.setStatus(id, status);
+      setSelectedId(null);
+    }
+  }
+
   return (
     <div>
-      <header className="mb-6">
-        <h1 className="font-display text-3xl font-semibold text-ink tracking-tight">Support inbox</h1>
-        <p className="text-ink-muted mt-1">
-          {messages.length === 0
-            ? "No messages yet. Submissions from the /support contact form will appear here."
-            : `${messages.length} message${messages.length !== 1 ? "s" : ""} · ${newCount} new`}
-        </p>
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-3xl font-semibold text-ink tracking-tight">Support inbox</h1>
+          <p className="text-ink-muted mt-1">{summary}</p>
+        </div>
+        {source === "database" && (
+          <button type="button" onClick={reload} className="btn-ghost">Refresh</button>
+        )}
       </header>
+
+      <DataSourceBanner source={source} onRetry={reload} />
 
       {messages.length > 0 && (
         <div className="card overflow-hidden">
@@ -47,7 +76,7 @@ export default function AdminSupportPage() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => setSelected(m)}
+                  onClick={() => setSelectedId(m.id)}
                   className="text-xs text-brand-800 hover:underline cursor-pointer shrink-0"
                 >
                   View →
@@ -61,44 +90,46 @@ export default function AdminSupportPage() {
       {selected && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/40 backdrop-blur-sm"
-          onClick={() => setSelected(null)}
+          onClick={() => setSelectedId(null)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Message from ${selected.name}`}
             className="bg-white rounded-2xl shadow-card max-w-lg w-full max-h-[90vh] overflow-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-6 border-b border-line flex items-start justify-between gap-4">
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs text-ink-muted">
                   {selected.topic}
                   {selected.orderId && ` · Order ${selected.orderId}`}
                 </p>
-                <h2 className="font-display text-xl font-semibold text-ink">{selected.name}</h2>
-                <p className="text-xs text-ink-muted mt-1">
+                <h2 className="font-display text-xl font-semibold text-ink break-words">{selected.name}</h2>
+                <p className="text-xs text-ink-muted mt-1 break-words">
                   {selected.email} · {formatDateLong(selected.createdAt)}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setSelected(null)}
-                className="text-ink-muted hover:text-ink cursor-pointer text-xs"
+                onClick={() => setSelectedId(null)}
+                className="text-ink-muted hover:text-ink cursor-pointer text-xs shrink-0"
               >
                 Close ✕
               </button>
             </div>
             <div className="p-6">
-              <p className="text-sm text-ink-soft leading-relaxed whitespace-pre-wrap">
+              <p className="text-sm text-ink-soft leading-relaxed whitespace-pre-wrap break-words">
                 {selected.message}
               </p>
+              {saveError && <p role="alert" className="mt-3 text-xs text-red-800">{saveError}</p>}
             </div>
             <div className="p-6 pt-0 flex gap-3">
               {selected.status === "new" ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    setStatus(selected.id, "resolved");
-                    setSelected(null);
-                  }}
+                  disabled={saving}
+                  onClick={() => void changeStatus(selected.id, "resolved")}
                   className="btn-primary flex-1"
                 >
                   Mark resolved
@@ -106,10 +137,8 @@ export default function AdminSupportPage() {
               ) : (
                 <button
                   type="button"
-                  onClick={() => {
-                    setStatus(selected.id, "new");
-                    setSelected(null);
-                  }}
+                  disabled={saving}
+                  onClick={() => void changeStatus(selected.id, "new")}
                   className="btn-ghost flex-1"
                 >
                   Reopen

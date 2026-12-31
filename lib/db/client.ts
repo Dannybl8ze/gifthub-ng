@@ -4,13 +4,15 @@
 //                    connection signs a short-lived token with AWS credentials, taken from
 //                    DSQL_ROLE_ARN (Vercel OIDC, no stored keys), or DSQL_ACCESS_KEY_ID +
 //                    DSQL_SECRET_ACCESS_KEY, or (on a developer machine) the AWS default chain.
-//   DATABASE_URL   — any ordinary PostgreSQL, used for local testing.
+//   DATABASE_URL   — any ordinary PostgreSQL: Supabase in production, or a local one for testing.
 //
-// With neither set the shop runs without a database (see dbConfigured()).
+// If both are set, DSQL_ENDPOINT wins. With neither set the shop runs without a database
+// (see dbConfigured()).
 
 import { Pool, type PoolConfig, type QueryResultRow } from "pg";
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import { awsCredentialsProvider } from "@vercel/oidc-aws-credentials-provider";
+import { SUPABASE_ROOT_CA } from "./supabase-ca";
 
 const DEFAULT_APP_ROLE = "gifthub_app";
 
@@ -32,6 +34,18 @@ function dsqlCredentials() {
   return undefined;
 }
 
+function urlConfig(connectionString: string): PoolConfig {
+  const url = new URL(connectionString);
+  if (!/\.supabase\.(com|co)$/.test(url.hostname)) return { connectionString };
+
+  // Always encrypt and verify Supabase connections. SSL options inside the string would
+  // override ours, so drop them.
+  for (const key of [...url.searchParams.keys()]) {
+    if (key.startsWith("ssl") || key === "uselibpqcompat") url.searchParams.delete(key);
+  }
+  return { connectionString: url.toString(), ssl: { ca: SUPABASE_ROOT_CA, rejectUnauthorized: true } };
+}
+
 function poolConfig(): PoolConfig {
   const shared: PoolConfig = {
     max: Number(env("DB_POOL_MAX") ?? 3),
@@ -42,7 +56,7 @@ function poolConfig(): PoolConfig {
   };
 
   const endpoint = env("DSQL_ENDPOINT");
-  if (!endpoint) return { ...shared, connectionString: env("DATABASE_URL") };
+  if (!endpoint) return { ...shared, ...urlConfig(env("DATABASE_URL") ?? "") };
 
   const user = env("DSQL_USER") ?? DEFAULT_APP_ROLE;
   const signer = new DsqlSigner({

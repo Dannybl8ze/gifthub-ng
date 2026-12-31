@@ -1,6 +1,6 @@
--- GiftHub NG database schema (PostgreSQL / Amazon Aurora DSQL).
--- Run once. Aurora DSQL allows one schema statement per transaction, which is what
--- you get by default in psql and the DSQL query editor: run them one at a time.
+-- GiftHub NG database schema (PostgreSQL: Supabase or Amazon Aurora DSQL).
+-- Run once. In Supabase, run the whole file at once. Aurora DSQL allows one schema
+-- statement per transaction, so there run them one at a time.
 
 CREATE SCHEMA IF NOT EXISTS shop;
 

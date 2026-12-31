@@ -1,5 +1,8 @@
 # Connecting the shop to Amazon Aurora DSQL
 
+> The shop uses Supabase for now ([`supabase-setup.md`](supabase-setup.md)): AWS hasn't finished verifying the
+> account, so it refuses to create the DSQL cluster. These steps are for switching later.
+
 The code is ready. These steps happen in your AWS and Vercel accounts, so only you can do them.
 Until step 4 is done the site keeps working: it tells customers their order hasn't been received and
 asks them to send it on WhatsApp.

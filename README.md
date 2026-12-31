@@ -6,7 +6,7 @@ A full-stack e-commerce prototype for a Nigerian gift shop. Products are organis
 
 - **Next.js 15** (App Router, React 19, TypeScript) — use Node.js 20.9 or newer
 - **Tailwind CSS** with a warm coffee/gold palette + Rubik / Nunito Sans typography
-- **Amazon Aurora DSQL** (PostgreSQL-compatible) for orders and support messages — optional; the shop still runs without it
+- **PostgreSQL** (Supabase, or Amazon Aurora DSQL) for orders and support messages — optional; the shop still runs without it
 
 ## Getting started
 
@@ -65,7 +65,7 @@ Products are the one thing still held in code and `localStorage`; moving them in
 
 ## Database
 
-Orders and support messages live in Amazon Aurora DSQL. **Setup steps: [`docs/database-setup.md`](docs/database-setup.md).** Table definitions are in `db/schema.sql`; the limited role the website signs in as is in `db/dsql-access.sql`.
+Orders and support messages live in PostgreSQL on Supabase. **Setup steps: [`docs/supabase-setup.md`](docs/supabase-setup.md).** Table definitions are in `db/schema.sql`; the limited role the website signs in as is in `db/supabase-access.sql`. The code can also use Amazon Aurora DSQL instead ([`docs/database-setup.md`](docs/database-setup.md)); if both are configured, DSQL is used.
 
 | Situation | What happens |
 |---|---|
@@ -73,7 +73,8 @@ Orders and support messages live in Amazon Aurora DSQL. **Setup steps: [`docs/da
 | Database connected | Saved to the database; the admin screens read from it |
 | Database connected but unreachable | The customer sees an error, keeps their cart, and is never told it worked. The reason is logged as `[db] …`, without customer details |
 
-- **Sign-in to the database.** No database password exists. Each connection signs a short-lived token using an AWS role that Vercel assumes through OIDC (`DSQL_ROLE_ARN`), so no AWS keys are stored.
+- **Sign-in to the database.** On Supabase the site uses its own limited role, with a random password held only in `DATABASE_URL`, and checks the server's certificate on every connection (`lib/db/supabase-ca.ts`). On DSQL no password exists: each connection signs a short-lived token using an AWS role that Vercel assumes through OIDC (`DSQL_ROLE_ARN`).
+- **Daily check.** Supabase pauses free projects after a week without activity, so Vercel calls `/api/keep-alive` once a day (`vercel.json`).
 - **Access.** `/api/admin/orders` and `/api/admin/support` check the admin session cookie themselves (the middleware only covers `/admin` pages). There is no public endpoint that returns an order.
 - **Abuse limits.** 10 orders per hour and 5 support messages per 10 minutes per IP, counted in memory per serverless instance, so they slow abuse rather than stop it.
 - **Local development.** Point `DATABASE_URL` at any PostgreSQL and run `db/schema.sql` on it.
@@ -157,11 +158,13 @@ app/
   api/assistant/route.ts                   # gift assistant endpoint (AI or simple matching)
   api/orders/route.ts                      # place an order
   api/support/route.ts                     # send a support message
+  api/keep-alive/route.ts                  # daily database check (vercel.json)
   api/admin/{orders,support}/route.ts      # admin: list and update (session required)
 components/                                 # navbar, footer, product-card, product-form, icons,
                                              # whatsapp-button, assistant-widget, search-bar, etc.
-db/                                         # schema.sql, dsql-access.sql
-docs/database-setup.md                      # AWS + Vercel setup steps
+db/                                         # schema.sql, supabase-access.sql, dsql-access.sql
+docs/supabase-setup.md                      # Supabase + Vercel setup steps
+docs/database-setup.md                      # the same for Aurora DSQL
 lib/
   assistant/                                # knowledge (prompt), basic (matcher), bedrock, respond, types
   db/                                       # client (connection + sign-in), orders, support
